@@ -25,4 +25,4 @@ Verify every item below before tagging or pushing `v1.0.0` to the Akvora GitHub 
 
 ## 5. Validation
 - [x] `python -m unittest discover -s tests -v` passes all discovery, evaluation, selection, and compatibility tests.
-- [ ] Remote GitHub URL provided and authorized by maintainer before pushing.
+- [x] Remote GitHub URL provided and authorized by maintainer before pushing.
