@@ -47,7 +47,10 @@
     "inChatInstallCard": true,
     "inChatAuthCard": true,
     "programmaticSkillInstall": false,
-    "subagentDelegation": true
+    "subagentDelegation": true,
+    "cliUpdateChecker": "python update_checker.py --auto --json",
+    "cliUpgrader": "python upgrade.py --json",
+    "cliRollback": "python upgrade.py --rollback --json"
   },
   "limitations": [
     "Language Server GetAllPlugins RPC over ANTIGRAVITY_LS_ADDRESS may be blocked in sandboxed terminal environments; fall back to list_plugin_accounts, search_marketplace, session context, and filesystem manifest inspection.",

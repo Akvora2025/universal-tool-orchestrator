@@ -1,0 +1,11 @@
+{
+  "productName": "Akvora Universal Tool Orchestrator",
+  "packageId": "akvora-universal-tool-orchestrator",
+  "version": "1.0.0",
+  "repositoryUrl": "https://github.com/Akvora2025/universal-tool-orchestrator",
+  "releasesApiEndpoint": "https://api.github.com/repos/Akvora2025/universal-tool-orchestrator/releases/latest",
+  "releasesListApiEndpoint": "https://api.github.com/repos/Akvora2025/universal-tool-orchestrator/releases",
+  "minimumSupportedVersion": "1.0.0",
+  "updateChannel": "stable",
+  "releaseDate": "2026-12-12"
+}

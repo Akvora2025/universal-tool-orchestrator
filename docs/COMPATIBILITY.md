@@ -22,6 +22,7 @@
 - Precedence & conflict-resolution rules
 - Dynamic multi-phase orchestration model
 - Cross-cutting security & untrusted-data policies
+- SemVer parsing, GitHub Releases update checking, and transactional upgrade/rollback (`updater/`, `update_checker.py`, `upgrade.py`)
 
 ### Platform-Specific (`adapters/<platform>/`)
 - Skill root directories and `skills.json` / manifest formats

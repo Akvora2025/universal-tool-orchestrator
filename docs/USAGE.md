@@ -41,3 +41,15 @@ If a plugin needs installation or sign-in:
 ## Multi-Phase Projects
 
 For large projects, the orchestrator does not lock tools in once at startup. As work moves from **Planning** → **UI/UX** → **Backend** → **Frontend** → **Testing** → **Deployment**, it reassesses plugins, skills, and MCP tools for each phase and verifies intermediate results before continuing.
+
+## Lifecycle & Update Commands
+
+You can manage updates using natural language:
+
+- *"Check for updates"* / *"Show current version"* / *"Show release notes"*
+- *"Update Akvora Universal Tool Orchestrator"*
+- *"Change update channel to prerelease"* (or `stable`)
+- *"Disable automatic update checks"* / *"Enable automatic update checks"*
+- *"Rollback to previous version"*
+
+See [`UPDATE.md`](../UPDATE.md) for CLI equivalents and safety guarantees.

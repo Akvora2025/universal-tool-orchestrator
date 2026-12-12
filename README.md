@@ -4,7 +4,8 @@
 
 An open-source, portable resource discovery and intelligent orchestration system for AI coding agents. Users describe *what* they want to build; **Akvora Universal Tool Orchestrator** dynamically inspects available plugins, skills, MCP server tools, and native agent capabilities to determine *how* to execute—safely, transparently, and without forcing users to memorize tool ecosystems.
 
-- **Version:** `1.0.0`
+- **Version:** `1.0.0` (tracked in [`version.json`](./version.json))
+- **Repository:** `https://github.com/Akvora2025/universal-tool-orchestrator`
 - **License:** MIT
 - **Initial Target Platform:** Google Antigravity
 - **Maintainer:** Akvora Technology Solutions
@@ -114,12 +115,17 @@ Distinguishes between:
 ```text
 akvora-universal-tool-orchestrator/
 ├── .agents/skills.json                  # Workspace skill registration for Antigravity
-├── skills/universal-tool-orchestrator/  # Portable core skill + 8 reference guides
+├── version.json                         # Centralized SemVer & release manifest
+├── update_checker.py                    # Cached GitHub Releases update checker
+├── upgrade.py                           # Safe transactional upgrader & rollback CLI
+├── updater/                             # SemVer, GitHub API, manifest & config modules
+├── skills/universal-tool-orchestrator/  # Portable core skill + reference guides
 ├── adapters/                            # Platform adapter contract, Antigravity adapter, template
 ├── docs/                                # Architecture, installation, usage, compatibility, roadmap
 ├── examples/                            # Practical domain walkthroughs
-├── tests/                               # Automated discovery, evaluation, selection & portability tests
+├── tests/                               # Automated discovery, evaluation, selection & updater tests
 ├── README.md
+├── UPDATE.md                            # Update, upgrade, customization & rollback guide
 ├── LICENSE                              # MIT License
 ├── CONTRIBUTING.md
 ├── CODE_OF_CONDUCT.md

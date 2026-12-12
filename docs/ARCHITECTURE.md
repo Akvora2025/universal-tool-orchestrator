@@ -78,3 +78,23 @@ Different AI coding agents expose skills, plugins, MCP configs, and approval pro
 - Some restrict local RPC ports inside sandboxed terminals.
 
 Keeping the orchestration methodology portable ensures that improvements to evaluation criteria, conflict resolution, security rules, and multi-phase planning benefit every adapter without rewriting core logic.
+
+## Update & Upgrade Architecture
+
+The update system (`updater/`, `update_checker.py`, `upgrade.py`, and `version.json`) is designed as a portable, dependency-free lifecycle layer:
+
+```mermaid
+flowchart LR
+    U["update_checker.py"] -->|"24h Cache / HTTPS GET"| GH["GitHub Releases API (Public)"]
+    U -->|"SemVer Compare"| R["Update Report (on_invoke / manual / disabled)"]
+    R -->|"User Approves"| UP["upgrade.py"]
+    UP -->|"HTTPS + SHA-256 + Safe Extract"| ST["Staging & Conflict Check"]
+    ST -->|"Backup Product Files"| BK["~/.akvora/.../backups/latest/"]
+    ST -->|"Preserve User Files"| IN["Target Install Dir"]
+    IN -->|"Verify version.json & SKILL.md"| OK["Complete"]
+    IN -->|"Verification Failed"| RB["Automatic Rollback from Backup"]
+```
+
+- **Version source of truth:** `version.json` (synced with `skills/universal-tool-orchestrator/version.json` and validated by tests).
+- **User state isolation:** Config, 24-hour cache, and single-previous-version backup live in `~/.akvora/universal-tool-orchestrator/`, outside product-managed files.
+- **No background daemon assumption:** On Antigravity, checks run on skill invocation when shell execution is available, or via explicit user request.

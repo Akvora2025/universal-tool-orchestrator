@@ -40,6 +40,7 @@ Read only the reference files needed for the current decision:
 - [MCP Selection](./references/mcp-selection.md) — Tool-level schema inspection, invocation checks, and fallbacks.
 - [Conflict Resolution](./references/conflict-resolution.md) — Precedence hierarchy, deduplication, and dependency conflicts.
 - [Project Orchestration](./references/project-orchestration.md) — Dynamic phase-by-phase reevaluation for multi-phase work.
+- [Update & Upgrade Management](./references/update-management.md) — Version checks, release notifications, safe upgrades, and rollback.
 - [Security & Trust Boundaries](./references/security.md) — Credential hygiene, consent rules, and untrusted-output defense.
 
 ## Core Orchestration Pipeline
@@ -122,3 +123,22 @@ Follow [Project Orchestration](./references/project-orchestration.md):
 2. On multi-phase projects, **reevaluate** resource selection whenever transitioning to a new phase (e.g., Planning → UI/UX → Backend → Frontend → Testing → Deployment). Do not force extra phases onto small tasks.
 3. Verify results against the original user objective (tests, builds, lints, or live UI checks) before reporting completion.
 4. Report only directly observed files, symbols, commands, and test outcomes.
+
+## Update Awareness & Lifecycle Commands
+
+Follow [Update & Upgrade Management](./references/update-management.md) when the skill is invoked or when the user asks about versions and updates:
+
+1. **Lightweight invocation check**: Where the host runtime supports running the update checker, inspect the cached update status (24-hour default TTL) without pretending an independent background daemon exists. If offline or disabled, proceed directly with the user's task.
+2. **Non-intrusive notification**: If a newer eligible release is found, display:
+   - Installed version and latest version
+   - Concise summary of the actual GitHub release notes
+   - Ask whether the user wants to upgrade now; if they decline, continue their requested task immediately.
+3. **Natural-language lifecycle commands**: Interpret and execute equivalent requests via the platform adapter:
+   - `Check for updates` / `Show release notes`
+   - `Update Akvora Universal Tool Orchestrator`
+   - `Show current version`
+   - `Change update channel` (`stable` or `prerelease`)
+   - `Disable automatic update checks` / `Enable automatic update checks`
+   - `Rollback to previous version`
+
+Never overwrite user-customized files silently, never require GitHub credentials for public release checks, and never use destructive Git commands (`git reset --hard`, force-push) during upgrades.

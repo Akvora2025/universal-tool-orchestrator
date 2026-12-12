@@ -75,3 +75,28 @@ Antigravity automatically discovers `~/.gemini/config/skills/*/SKILL.md` across 
    ```bash
    python -m unittest discover -s tests -v
    ```
+
+---
+
+## Version Verification & Updates
+
+Check your installed version and configure update behavior at any time:
+
+```bash
+# Show installed version and updater config
+python update_checker.py --status
+
+# Check for a newer GitHub Release (respects 24h cache; add --force to bypass)
+python update_checker.py
+
+# Upgrade safely (backs up current version and preserves user files)
+python upgrade.py
+
+# Roll back to the previous verified version
+python upgrade.py --rollback
+
+# Disable automatic update checks
+python update_checker.py --mode disabled
+```
+
+For custom installation paths, pass `--install-dir <path>` to `update_checker.py` or `upgrade.py`. See [`UPDATE.md`](../UPDATE.md) for full details on release channels, conflict handling, and rollback retention.

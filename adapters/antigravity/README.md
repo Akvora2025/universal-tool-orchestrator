@@ -66,3 +66,18 @@ Use Antigravity's native plugin tools (never read `~/.gemini/config/config.json`
 - [`DISCOVERY.md`](./DISCOVERY.md) — Step-by-step Antigravity discovery playbook.
 - [`adapter.json`](./adapter.json) — Machine-readable Antigravity adapter manifest.
 - [`scripts/inspect_inventory.py`](./scripts/inspect_inventory.py) — Dependency-free, read-only local inventory inspector (scans skills, plugin metadata, and MCP schema names without reading secrets).
+
+## Update & Upgrade Integration (Antigravity)
+
+Antigravity skills do not run an independent background update daemon. Instead,
+update checks run on demand via `run_command` when shell access is permitted:
+
+- **On-invoke check (cached 24h):** `python update_checker.py --auto --json`
+- **Manual check:** `python update_checker.py --force --json`
+- **Current version & settings:** `python update_checker.py --status --json`
+- **Upgrade (with user approval):** `python upgrade.py --json`
+- **Rollback to previous version:** `python upgrade.py --rollback --json`
+
+If sandboxed network rules block outbound HTTPS to `api.github.com`, report the
+limitation and direct the user to run the check manually or inspect
+`https://github.com/Akvora2025/universal-tool-orchestrator/releases`.
