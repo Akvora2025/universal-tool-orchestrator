@@ -27,7 +27,8 @@ asks for explicit user approval before replacing it.
 ## Transactional Upgrade & Rollback
 
 1. Validate target version and channel eligibility (`stable` excludes prereleases).
-2. Download release archive over HTTPS from official GitHub hosts and verify SHA-256 checksum when provided.
+2. Download release archive over HTTPS from approved GitHub hosts and **require** a valid SHA-256 checksum (rejecting missing, malformed, or mismatched checksums).
 3. Reject path traversal, symlinks, and malformed archives; never execute untrusted downloaded scripts.
-4. Back up product-managed files of the current version (single-previous-version retention).
-5. Apply update, verify installed `version.json` and `SKILL.md`, and automatically roll back on failure.
+4. Validate the baseline hash manifest (or enroll against the verified official archive for the installed version; require explicit user approval if no official baseline is reachable).
+5. Back up product-managed files of the current version (single-previous-version retention).
+6. Apply update, verify installed `version.json` and `SKILL.md`, and automatically roll back on failure.

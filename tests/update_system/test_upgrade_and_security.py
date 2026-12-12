@@ -177,9 +177,11 @@ class UpgradeAndSecurityTests(unittest.TestCase):
                     "skills/universal-tool-orchestrator/SKILL.md": "# Official 1.1.0 SKILL.md",
                 }
             )
+            digest = sha256_bytes(archive)
             res = perform_upgrade(
                 install_dir=install_dir,
                 state_dir=state_dir,
+                expected_sha256=digest,
                 release_fetcher=lambda *_a: make_release("1.1.0"),
                 downloader=lambda _u: archive,
             )
@@ -202,9 +204,11 @@ class UpgradeAndSecurityTests(unittest.TestCase):
                     "skills/universal-tool-orchestrator/SKILL.md": "# 1.1",
                 }
             )
+            digest = sha256_bytes(archive)
             res = perform_upgrade(
                 install_dir=install_dir,
                 state_dir=state_dir,
+                expected_sha256=digest,
                 release_fetcher=lambda *_a: make_release("1.1.0"),
                 downloader=lambda _u: archive,
                 simulate_post_install_failure=True,

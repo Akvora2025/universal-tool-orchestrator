@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import stat
 import tarfile
@@ -23,12 +24,17 @@ from updater.github_api import (
     GitHubReleaseError,
     ReleaseInfo,
     fetch_latest_eligible_release,
+    fetch_release_by_tag,
     validate_https_url,
 )
 from updater.manifest import (
+    BASELINE_FILENAME,
+    InvalidBaselineError,
+    collect_product_file_hashes,
     detect_install_dir,
+    generate_initial_baseline,
     is_product_managed,
-    load_file_hashes,
+    load_baseline_manifest,
     read_installed_manifest,
     save_file_hashes,
     sha256_bytes,
@@ -37,9 +43,11 @@ from updater.manifest import (
 from updater.semver import InvalidVersionError, parse_semver
 from updater.user_config import default_state_dir, load_config
 
+_HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
 
 class UpgradeError(RuntimeError):
-    """Raised when an upgrade or rollback step fails safely."""
+    """Raised when an upgrade, verification, or rollback step fails safely."""
 
 
 @dataclass
@@ -50,6 +58,8 @@ class UpgradeResult:
     currentVersion: str | None
     conflicts: list[str] = field(default_factory=list)
     preservedUserFiles: list[str] = field(default_factory=list)
+    unverifiedFiles: list[str] = field(default_factory=list)
+    requiresBaselineApproval: bool = False
     rolledBack: bool = False
     backupDir: str | None = None
     message: str = ""
@@ -78,7 +88,6 @@ def safe_extract_archive(archive_path: Path, dest_dir: Path) -> Path:
         with zipfile.ZipFile(archive_path, "r") as zf:
             for info in zf.infolist():
                 pure = _validate_archive_member_name(info.filename)
-                # Reject symlinks encoded in Unix external_attr
                 if stat.S_ISLNK(info.external_attr >> 16):
                     raise UpgradeError(f"Refusing symlink in archive: {info.filename!r}")
                 target = (dest_root / Path(*pure.parts)).resolve()
@@ -140,39 +149,114 @@ def _download_bytes(url: str, timeout: float = 30.0) -> bytes:
         raise UpgradeError(f"Download failed from {url}: {exc}") from exc
 
 
-def _select_release_archive_and_checksum(release: ReleaseInfo) -> tuple[str, str | None]:
-    """Select preferred archive URL and optional .sha256 asset URL from release."""
+def select_release_archive_and_checksum(release: ReleaseInfo) -> tuple[str, str | None]:
+    """Select verified archive asset URL and checksum asset URL from release."""
     archive_url = ""
+    archive_name = ""
     checksum_url: str | None = None
+
     for asset in release.assets:
-        name = str(asset.get("name", "")).lower()
+        name = str(asset.get("name", ""))
+        lower = name.lower()
         dl = str(asset.get("browser_download_url", ""))
         if not dl:
             continue
-        if name.endswith((".zip", ".tar.gz", ".tgz")) and not archive_url:
+        if lower.endswith((".zip", ".tar.gz", ".tgz")) and not archive_url:
             archive_url = dl
-        elif name.endswith((".sha256", ".sha256.txt", "checksums.txt")) and not checksum_url:
+            archive_name = name
+        elif lower.endswith((".sha256", ".sha256.txt", "checksums.txt")) and not checksum_url:
             checksum_url = dl
 
     if not archive_url:
         archive_url = release.zipball_url
     if not archive_url:
         raise UpgradeError("Release does not contain a downloadable archive URL.")
+
+    validate_https_url(archive_url, ALLOWED_GITHUB_HOSTS)
+    if checksum_url is not None:
+        validate_https_url(checksum_url, ALLOWED_GITHUB_HOSTS)
     return archive_url, checksum_url
 
 
-def _parse_expected_sha256(checksum_text: str, archive_name: str) -> str:
-    """Extract 64-char hex SHA-256 digest from checksum file contents."""
-    lines = [ln.strip() for ln in checksum_text.splitlines() if ln.strip()]
+def parse_expected_sha256(checksum_text: str, archive_name: str) -> str:
+    """Strictly parse 64-char hex SHA-256 digest matching archive_name.
+
+    Accepts `<64hex>  <filename>` or `<64hex> *<filename>`, or a single-line bare
+    `<64hex>` digest (only when no filename column is present). Rejects any
+    checksum file that names a different archive.
+    """
+    lines = [ln.strip() for ln in checksum_text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    if not lines:
+        raise UpgradeError("Checksum file is empty or malformed.")
+
+    target_basename = Path(archive_name).name
+    parsed_entries: list[tuple[str, str | None]] = []
+
     for ln in lines:
         parts = ln.split()
-        if len(parts) >= 2 and archive_name in parts[-1] and len(parts[0]) == 64:
-            return parts[0].lower()
-    if lines:
-        first_token = lines[0].split()[0]
-        if len(first_token) == 64:
-            return first_token.lower()
-    raise UpgradeError("Checksum file did not contain a valid SHA-256 digest.")
+        digest = parts[0]
+        if not _HEX64_RE.fullmatch(digest):
+            raise UpgradeError(f"Malformed SHA-256 digest in checksum file: {digest!r}")
+        if len(parts) == 1:
+            parsed_entries.append((digest.lower(), None))
+        else:
+            entry_name = parts[-1].lstrip("*")
+            parsed_entries.append((digest.lower(), Path(entry_name).name))
+
+    named_entries = [(d, n) for d, n in parsed_entries if n is not None]
+    if named_entries:
+        for digest, entry_base in named_entries:
+            if entry_base == target_basename:
+                return digest
+        raise UpgradeError(
+            f"Checksum file does not match archive {target_basename!r} "
+            f"(found: {[n for _, n in named_entries]})."
+        )
+
+    if len(parsed_entries) == 1:
+        return parsed_entries[0][0]
+    raise UpgradeError("Ambiguous multi-line checksum file without archive filenames.")
+
+
+def verify_and_download_release_archive(
+    release: ReleaseInfo,
+    downloader: Any = _download_bytes,
+    expected_sha256: str | None = None,
+) -> tuple[str, bytes]:
+    """Download release archive and strictly enforce SHA-256 verification."""
+    archive_url, checksum_url = select_release_archive_and_checksum(release)
+    archive_name = archive_url.rsplit("/", 1)[-1]
+
+    digest_to_verify: str | None = None
+    if expected_sha256 is not None:
+        cleaned = expected_sha256.strip().lower()
+        if not _HEX64_RE.fullmatch(cleaned):
+            raise UpgradeError(f"Malformed expected SHA-256 checksum: {expected_sha256!r}")
+        digest_to_verify = cleaned
+    elif checksum_url is not None:
+        validate_https_url(checksum_url, ALLOWED_GITHUB_HOSTS)
+        try:
+            cs_bytes = downloader(checksum_url)
+        except UpgradeError:
+            raise
+        except Exception as exc:
+            raise UpgradeError(f"Failed to retrieve release checksum: {exc}") from exc
+        digest_to_verify = parse_expected_sha256(
+            cs_bytes.decode("utf-8", errors="replace"),
+            archive_name,
+        )
+    else:
+        raise UpgradeError(
+            "Release is missing a required SHA-256 checksum asset; refusing unverified upgrade."
+        )
+
+    archive_bytes = downloader(archive_url)
+    actual_digest = sha256_bytes(archive_bytes)
+    if actual_digest != digest_to_verify:
+        raise UpgradeError(
+            f"SHA-256 checksum mismatch: expected {digest_to_verify}, got {actual_digest}."
+        )
+    return archive_url, archive_bytes
 
 
 def verify_installation(install_dir: Path, expected_version: str) -> None:
@@ -190,6 +274,74 @@ def verify_installation(install_dir: Path, expected_version: str) -> None:
         raise UpgradeError("Post-install verification failed: SKILL.md is missing.")
 
 
+def enroll_baseline(
+    install_dir: Path,
+    installed_ver: str,
+    list_endpoint: str,
+    baseline_release_fetcher: Any = None,
+    downloader: Any = _download_bytes,
+    expected_sha256: str | None = None,
+    approve_unverified_baseline: bool = False,
+) -> tuple[dict[str, str], list[str], str]:
+    """Establish a reliable baseline manifest for an installation lacking one.
+
+    Attempts to verify installed files against the official release archive for
+    `installed_ver`. If unavailable, requires explicit user approval before
+    enrolling local hashes as unverified.
+    """
+    local_hashes = collect_product_file_hashes(install_dir)
+
+    try:
+        if baseline_release_fetcher is not None:
+            official_rel: ReleaseInfo = baseline_release_fetcher(list_endpoint, installed_ver)
+        else:
+            official_rel = fetch_release_by_tag(list_endpoint, f"v{installed_ver}", installed_ver)
+
+        archive_url, archive_bytes = verify_and_download_release_archive(
+            official_rel,
+            downloader=downloader,
+            expected_sha256=expected_sha256,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            arc_name = "baseline.tar.gz" if archive_url.lower().endswith((".tar.gz", ".tgz")) else "baseline.zip"
+            arc_file = tmp_path / arc_name
+            arc_file.write_bytes(archive_bytes)
+            official_root = safe_extract_archive(arc_file, tmp_path / "extracted")
+            official_hashes = collect_product_file_hashes(official_root)
+
+        unverified: list[str] = []
+        for rel, local_digest in local_hashes.items():
+            if rel not in official_hashes or official_hashes[rel] != local_digest:
+                unverified.append(rel)
+
+        save_file_hashes(
+            install_dir,
+            official_hashes,
+            version=installed_ver,
+            source="official_archive",
+            unverified_files=unverified,
+        )
+        return official_hashes, sorted(unverified), "official_archive"
+    except (GitHubReleaseError, UpgradeError) as exc:
+        if not approve_unverified_baseline:
+            raise UpgradeError(
+                f"Cannot establish verified official baseline for v{installed_ver} ({exc}). "
+                f"Unverified product-managed files ({len(local_hashes)}): {sorted(local_hashes)}. "
+                "Re-run with explicit user approval (--approve-unverified-baseline) to enroll local baseline."
+            ) from exc
+
+        unverified_all = sorted(local_hashes.keys())
+        save_file_hashes(
+            install_dir,
+            local_hashes,
+            version=installed_ver,
+            source="user_approved_local",
+            unverified_files=unverified_all,
+        )
+        return local_hashes, unverified_all, "user_approved_local"
+
+
 def _backup_product_files(install_dir: Path, backup_dir: Path, previous_version: str) -> Path:
     """Back up all existing product-managed files before applying an upgrade."""
     if backup_dir.exists():
@@ -202,7 +354,7 @@ def _backup_product_files(install_dir: Path, backup_dir: Path, previous_version:
         if not path.is_file():
             continue
         rel = path.relative_to(install_dir).as_posix()
-        if is_product_managed(rel):
+        if is_product_managed(rel) or rel == BASELINE_FILENAME:
             dest = files_dir / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, dest)
@@ -255,12 +407,14 @@ def rollback_installation(
         )
 
     preserved_user: list[str] = []
-    # Remove newer product-managed files that did not exist in the backup, preserving user files
     for path in list(target_dir.rglob("*")):
         if not path.is_file():
             continue
         rel = path.relative_to(target_dir).as_posix()
-        if not is_product_managed(rel):
+        if rel == BASELINE_FILENAME:
+            if rel not in backed_up_set:
+                path.unlink()
+        elif not is_product_managed(rel):
             preserved_user.append(rel)
         elif rel not in backed_up_set:
             path.unlink()
@@ -308,7 +462,10 @@ def perform_upgrade(
     config_path: Path | None = None,
     expected_sha256: str | None = None,
     overwrite_conflicts: bool = False,
+    approve_unverified_baseline: bool = False,
     release_fetcher: Any = None,
+    baseline_release_fetcher: Any = None,
+    baseline_expected_sha256: str | None = None,
     downloader: Any = _download_bytes,
     simulate_post_install_failure: bool = False,
 ) -> UpgradeResult:
@@ -375,33 +532,52 @@ def perform_upgrade(
             message=f"Already at version {installed_ver} (target {target_sv.normalized}).",
         )
 
+    # Ensure a valid baseline exists before modifying any product-managed file
+    unverified_baseline_files: list[str] = []
     try:
-        archive_url, checksum_url = _select_release_archive_and_checksum(release)
-        archive_bytes = downloader(archive_url)
-        digest_to_verify = expected_sha256.lower() if expected_sha256 else None
-        if digest_to_verify is None and checksum_url:
-            cs_bytes = downloader(checksum_url)
-            digest_to_verify = _parse_expected_sha256(
-                cs_bytes.decode("utf-8", errors="replace"),
-                archive_url.rsplit("/", 1)[-1],
+        baseline_data = load_baseline_manifest(target_dir)
+        baseline_hashes = baseline_data["files"]
+        unverified_baseline_files = baseline_data.get("unverifiedFiles", [])
+    except InvalidBaselineError:
+        try:
+            baseline_hashes, unverified_baseline_files, _ = enroll_baseline(
+                install_dir=target_dir,
+                installed_ver=installed_ver,
+                list_endpoint=list_ep,
+                baseline_release_fetcher=baseline_release_fetcher,
+                downloader=downloader,
+                expected_sha256=baseline_expected_sha256,
+                approve_unverified_baseline=approve_unverified_baseline,
             )
-        if digest_to_verify is not None:
-            actual_digest = sha256_bytes(archive_bytes)
-            if actual_digest != digest_to_verify:
-                raise UpgradeError(
-                    f"SHA-256 checksum mismatch: expected {digest_to_verify}, got {actual_digest}."
-                )
+        except UpgradeError as exc:
+            local_unverified = sorted(collect_product_file_hashes(target_dir).keys())
+            return UpgradeResult(
+                success=False,
+                action="upgrade",
+                previousVersion=installed_ver,
+                currentVersion=installed_ver,
+                unverifiedFiles=local_unverified,
+                requiresBaselineApproval=True,
+                message=str(exc),
+            )
+
+    try:
+        archive_url, archive_bytes = verify_and_download_release_archive(
+            release,
+            downloader=downloader,
+            expected_sha256=expected_sha256,
+        )
     except (UpgradeError, GitHubReleaseError) as exc:
         return UpgradeResult(
             success=False,
             action="upgrade",
             previousVersion=installed_ver,
             currentVersion=installed_ver,
+            unverifiedFiles=unverified_baseline_files,
             message=str(exc),
         )
 
     backup_dir = st_dir / "backups" / "latest"
-    baseline_hashes = load_file_hashes(target_dir)
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
@@ -429,7 +605,7 @@ def perform_upgrade(
             for existing in target_dir.rglob("*"):
                 if existing.is_file():
                     rel = existing.relative_to(target_dir).as_posix()
-                    if not is_product_managed(rel):
+                    if not is_product_managed(rel) and rel != BASELINE_FILENAME:
                         preserved_user.append(rel)
 
             for src in extracted_root.rglob("*"):
@@ -443,19 +619,25 @@ def perform_upgrade(
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 new_digest = sha256_file(src)
 
-                # Conflict detection: product file exists and differs from recorded baseline hash
-                if (
-                    dest.is_file()
-                    and rel in baseline_hashes
-                    and sha256_file(dest) != baseline_hashes[rel]
-                    and sha256_file(dest) != new_digest
-                    and not overwrite_conflicts
-                ):
-                    conflicts.append(rel)
-                    staged = target_dir / f"{rel}.official-new"
-                    shutil.copy2(src, staged)
-                    new_hashes[rel] = baseline_hashes[rel]
-                    continue
+                # Conflict detection: preserve customized or unverified modified files
+                # (version manifests must always advance to the verified target release version).
+                if dest.is_file() and rel not in {
+                    "version.json",
+                    "skills/universal-tool-orchestrator/version.json",
+                }:
+                    local_digest = sha256_file(dest)
+                    expected_base = baseline_hashes.get(rel)
+                    is_modified = (
+                        expected_base is None
+                        or local_digest != expected_base
+                        or rel in unverified_baseline_files
+                    )
+                    if is_modified and local_digest != new_digest and not overwrite_conflicts:
+                        conflicts.append(rel)
+                        staged = target_dir / f"{rel}.official-new"
+                        shutil.copy2(src, staged)
+                        new_hashes[rel] = expected_base or local_digest
+                        continue
 
                 shutil.copy2(src, dest)
                 new_hashes[rel] = new_digest
@@ -464,7 +646,13 @@ def perform_upgrade(
                 raise UpgradeError("Simulated post-installation verification failure.")
 
             verify_installation(target_dir, target_sv.normalized)
-            save_file_hashes(target_dir, new_hashes)
+            save_file_hashes(
+                target_dir,
+                new_hashes,
+                version=target_sv.normalized,
+                source="official_archive",
+                unverified_files=[],
+            )
         except Exception as exc:
             rollback_res = rollback_installation(install_dir=target_dir, state_dir=st_dir)
             return UpgradeResult(
@@ -487,6 +675,7 @@ def perform_upgrade(
         currentVersion=target_sv.normalized,
         conflicts=sorted(conflicts),
         preservedUserFiles=sorted(preserved_user),
+        unverifiedFiles=unverified_baseline_files,
         backupDir=str(backup_dir),
         message=msg,
     )
@@ -498,12 +687,54 @@ def main() -> int:
     parser.add_argument("--config", help="Path to user updater config.json.")
     parser.add_argument("--sha256", help="Expected SHA-256 hex digest for archive verification.")
     parser.add_argument("--overwrite-conflicts", action="store_true", help="Replace locally customized product files.")
+    parser.add_argument(
+        "--approve-unverified-baseline",
+        action="store_true",
+        help="Explicitly approve local baseline enrollment when no verified official baseline exists.",
+    )
+    parser.add_argument("--init-baseline", action="store_true", help="Generate initial baseline manifest for first-time install.")
+    parser.add_argument("--enroll-baseline", action="store_true", help="Enroll baseline for an existing installation.")
     parser.add_argument("--rollback", action="store_true", help="Roll back to previous verified installation.")
     parser.add_argument("--json", action="store_true", help="Output structured JSON.")
     args = parser.parse_args()
 
     install_path = Path(args.install_dir).expanduser().resolve() if args.install_dir else None
     cfg_path = Path(args.config).expanduser().resolve() if args.config else None
+
+    if args.init_baseline:
+        target = detect_install_dir(install_path)
+        saved = generate_initial_baseline(target)
+        payload = {"success": True, "action": "init_baseline", "baselinePath": str(saved)}
+        print(json.dumps(payload, indent=2) if args.json else f"Baseline created: {saved}")
+        return 0
+
+    if args.enroll_baseline:
+        target = detect_install_dir(install_path)
+        manifest = read_installed_manifest(target) or {}
+        ver = manifest.get("version", "1.0.0")
+        list_ep = manifest.get("releasesListApiEndpoint", DEFAULT_RELEASES_API)
+        try:
+            hashes, unverified, source = enroll_baseline(
+                install_dir=target,
+                installed_ver=ver,
+                list_endpoint=list_ep,
+                expected_sha256=args.sha256,
+                approve_unverified_baseline=args.approve_unverified_baseline,
+            )
+            payload = {
+                "success": True,
+                "action": "enroll_baseline",
+                "version": ver,
+                "source": source,
+                "enrolledFiles": len(hashes),
+                "unverifiedFiles": unverified,
+            }
+            print(json.dumps(payload, indent=2) if args.json else f"Enrolled baseline ({source}): {len(hashes)} files")
+            return 0
+        except UpgradeError as exc:
+            payload = {"success": False, "action": "enroll_baseline", "message": str(exc)}
+            print(json.dumps(payload, indent=2) if args.json else str(exc))
+            return 1
 
     if args.rollback:
         result = rollback_installation(install_dir=install_path)
@@ -513,6 +744,7 @@ def main() -> int:
             config_path=cfg_path,
             expected_sha256=args.sha256,
             overwrite_conflicts=args.overwrite_conflicts,
+            approve_unverified_baseline=args.approve_unverified_baseline,
         )
 
     print(json.dumps(result.to_dict(), indent=2) if args.json else result.message)

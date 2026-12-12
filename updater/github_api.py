@@ -149,3 +149,17 @@ def fetch_latest_eligible_release(
         return eligible[0][1]
 
     raise GitHubReleaseError("invalid_channel", f"Unsupported update channel: {channel!r}")
+
+
+def fetch_release_by_tag(
+    list_endpoint: str,
+    tag_name: str,
+    installed_version: str = "1.0.0",
+    fetcher: Any = _fetch_json,
+) -> ReleaseInfo:
+    """Fetch a specific published GitHub release by tag (e.g. 'v1.0.0')."""
+    ua = f"Akvora-Universal-Tool-Orchestrator/{installed_version}"
+    clean_tag = tag_name if tag_name.startswith("v") else f"v{tag_name}"
+    tag_url = f"{list_endpoint.rstrip('/')}/tags/{clean_tag}"
+    data = fetcher(tag_url, ua)
+    return _parse_release_item(data)
