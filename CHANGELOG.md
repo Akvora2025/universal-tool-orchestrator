@@ -5,13 +5,14 @@ All notable changes to **Akvora Universal Tool Orchestrator** will be documented
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.1] - 2026-12-12
 
 ### Added
 
-- **Version Management & Update System**:
+- **Version Management & Hardened Update System**:
   - Centralized `version.json` manifest (mirrored to `skills/universal-tool-orchestrator/version.json` with test-enforced synchronization).
-  - Portable `updater/` package (`semver.py`, `github_api.py`, `manifest.py`, `user_config.py`), `update_checker.py` (24-hour cache, `on_invoke`/`manual`/`disabled` modes, `stable`/`prerelease` channels), and `upgrade.py` (HTTPS-only download, SHA-256 verification, path-traversal/symlink-safe extraction, customization conflict detection, automatic rollback, and `--rollback` CLI).
+  - Portable `updater/` package (`semver.py`, `github_api.py`, `manifest.py`, `user_config.py`), `update_checker.py` (24-hour cache, `on_invoke`/`manual`/`disabled` modes, `stable`/`prerelease` channels), and `upgrade.py` (HTTPS-only download from approved GitHub hosts, **mandatory** SHA-256 checksum verification, path-traversal/symlink-safe extraction, verified baseline hash enrollment, customization conflict detection, automatic rollback, and `--rollback` CLI).
+  - Maintainer release verification tool (`verify_release.py`) supporting pre-upload local archive verification and live GitHub Release checks.
   - Non-intrusive update notifications and natural-language lifecycle commands in `SKILL.md` and `references/update-management.md`.
   - Dedicated [`UPDATE.md`](./UPDATE.md) guide and updated Antigravity adapter, architecture, installation, usage, security, and compatibility docs.
 

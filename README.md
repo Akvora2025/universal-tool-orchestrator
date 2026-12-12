@@ -4,7 +4,7 @@
 
 An open-source, portable resource discovery and intelligent orchestration system for AI coding agents. Users describe *what* they want to build; **Akvora Universal Tool Orchestrator** dynamically inspects available plugins, skills, MCP server tools, and native agent capabilities to determine *how* to execute—safely, transparently, and without forcing users to memorize tool ecosystems.
 
-- **Version:** `1.0.0` (tracked in [`version.json`](./version.json))
+- **Version:** `1.0.1` (tracked in [`version.json`](./version.json))
 - **Repository:** `https://github.com/Akvora2025/universal-tool-orchestrator`
 - **License:** MIT
 - **Initial Target Platform:** Google Antigravity

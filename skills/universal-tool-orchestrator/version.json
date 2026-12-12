@@ -1,7 +1,7 @@
 {
   "productName": "Akvora Universal Tool Orchestrator",
   "packageId": "akvora-universal-tool-orchestrator",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "repositoryUrl": "https://github.com/Akvora2025/universal-tool-orchestrator",
   "releasesApiEndpoint": "https://api.github.com/repos/Akvora2025/universal-tool-orchestrator/releases/latest",
   "releasesListApiEndpoint": "https://api.github.com/repos/Akvora2025/universal-tool-orchestrator/releases",
