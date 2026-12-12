@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "template",
+  "name": "Platform Adapter Template",
+  "status": "template",
+  "targetPlatform": "Replace with target AI coding agent name",
+  "skillFormat": {
+    "entryFile": "SKILL.md",
+    "supportsYamlFrontmatter": true,
+    "progressiveDisclosureDirs": [
+      "references",
+      "scripts",
+      "examples",
+      "resources"
+    ]
+  },
+  "discovery": {
+    "skills": {
+      "workspacePaths": [],
+      "globalPaths": [],
+      "sessionContextSupported": false
+    },
+    "plugins": {
+      "accountInspection": "none",
+      "catalogSearch": "none",
+      "manifestPaths": []
+    },
+    "mcp": {
+      "configPaths": [],
+      "toolSchemaInspection": "none"
+    }
+  },
+  "capabilities": {
+    "inChatInstallCard": false,
+    "inChatAuthCard": false,
+    "programmaticSkillInstall": false,
+    "subagentDelegation": false
+  },
+  "limitations": [
+    "Template scaffold only. Do not treat as a supported platform adapter."
+  ]
+}

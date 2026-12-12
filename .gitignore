@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# Node / JavaScript
+node_modules/
+npm-debug.log*
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Local secrets & user-specific configs (never commit)
+.env
+.env.*
+*.pem
+*.key
+config.json
+mcp_config.json
+*.secret*
+credentials*.json
+.serena/

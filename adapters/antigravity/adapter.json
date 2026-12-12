@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "antigravity",
+  "name": "Google Antigravity Adapter",
+  "status": "supported",
+  "targetPlatform": "Google Antigravity (IDE, App 2.0, agy CLI)",
+  "skillFormat": {
+    "entryFile": "SKILL.md",
+    "supportsYamlFrontmatter": true,
+    "progressiveDisclosureDirs": [
+      "references",
+      "scripts",
+      "examples",
+      "resources"
+    ]
+  },
+  "discovery": {
+    "skills": {
+      "workspacePaths": [
+        ".agents/skills/*/SKILL.md",
+        ".agents/skills.json"
+      ],
+      "globalPaths": [
+        "~/.gemini/config/skills/*/SKILL.md",
+        "~/.agents/skills/*/SKILL.md"
+      ],
+      "sessionContextSupported": true
+    },
+    "plugins": {
+      "accountInspection": "list_plugin_accounts",
+      "catalogSearch": "search_marketplace",
+      "manifestPaths": [
+        ".agents/plugins/*/plugin.json",
+        ".agents/plugins.json",
+        "~/.gemini/config/plugins/*/plugin.json"
+      ]
+    },
+    "mcp": {
+      "configPaths": [
+        "~/.gemini/config/mcp_config.json",
+        "~/.gemini/config/plugins/*/mcp_config.json"
+      ],
+      "toolSchemaInspection": "<appDataDir>/mcp/<serverName>/<toolName>.json"
+    }
+  },
+  "capabilities": {
+    "inChatInstallCard": true,
+    "inChatAuthCard": true,
+    "programmaticSkillInstall": false,
+    "subagentDelegation": true
+  },
+  "limitations": [
+    "Language Server GetAllPlugins RPC over ANTIGRAVITY_LS_ADDRESS may be blocked in sandboxed terminal environments; fall back to list_plugin_accounts, search_marketplace, session context, and filesystem manifest inspection.",
+    "Plugins cannot be installed or toggled programmatically via run_command; user action via <plugin-card> or customization://<dir> links is required."
+  ]
+}
